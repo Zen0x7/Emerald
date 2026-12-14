@@ -1,0 +1,41 @@
+name: Stress
+
+# Fuerza el sistema: repetimos la suite 50 veces por variante para que los
+# sanitizers (y Valgrind) tengan oportunidad de detectar fallos intermitentes.
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  stress:
+    name: stress (${{ matrix.distro }}/${{ matrix.variant }}/${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian, ubuntu]
+        variant: [asan, lsan, tsan, ubsan, valgrind]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    container:
+      image: ghcr.io/zen0x7/toolchain:v1.0.0-${{ matrix.variant }}-${{ matrix.distro }}
+      options: --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build
+          -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake
+          -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Repeat suite until failure (50x)
+        run: ctest --test-dir build --output-on-failure --repeat until-fail:50

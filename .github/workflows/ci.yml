@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: test (${{ matrix.distro }}/${{ matrix.variant }}/${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [alpine, debian, ubuntu]
+        variant: [release, debug, asan, lsan, tsan, ubsan, valgrind]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+        exclude:
+          # Alpine (musl) no publica variantes con sanitizer.
+          - distro: alpine
+            variant: asan
+          - distro: alpine
+            variant: lsan
+          - distro: alpine
+            variant: tsan
+          - distro: alpine
+            variant: ubsan
+          - distro: alpine
+            variant: valgrind
+    container:
+      image: ghcr.io/zen0x7/toolchain:v1.0.0-${{ matrix.variant }}-${{ matrix.distro }}
+      # LSan/Valgrind necesitan ptrace y seccomp permisivo.
+      options: --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build
+          -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake
+          -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

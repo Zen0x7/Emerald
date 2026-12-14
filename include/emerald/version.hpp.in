@@ -1,0 +1,31 @@
+#pragma once
+
+// Generado desde CMakeLists.txt. No editar a mano: bumpear los tres números
+// de EMERALD_VERSION_* en CMakeLists.txt y reconfigurar.
+#define EMERALD_VERSION_MAJOR @EMERALD_VERSION_MAJOR@
+#define EMERALD_VERSION_MINOR @EMERALD_VERSION_MINOR@
+#define EMERALD_VERSION_PATCH @EMERALD_VERSION_PATCH@
+#define EMERALD_VERSION "@PROJECT_VERSION@"
+
+namespace emerald {
+
+struct version_info {
+    int major;
+    int minor;
+    int patch;
+    const char* string;
+};
+
+constexpr int major() noexcept { return EMERALD_VERSION_MAJOR; }
+constexpr int minor() noexcept { return EMERALD_VERSION_MINOR; }
+constexpr int patch() noexcept { return EMERALD_VERSION_PATCH; }
+
+constexpr int packed() noexcept {
+    return major() * 10000 + minor() * 100 + patch();
+}
+
+constexpr version_info version() noexcept {
+    return {major(), minor(), patch(), EMERALD_VERSION};
+}
+
+}  // namespace emerald
