@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  packages: read
 
 jobs:
   build:
@@ -20,29 +21,32 @@ jobs:
             runner: ubuntu-latest
           - arch: arm64
             runner: ubuntu-24.04-arm
-    container:
-      image: ghcr.io/zen0x7/toolchain:v1.0.0-release-alpine
     steps:
+      # Sin `container:`: las JS actions (checkout/upload-artifact) no corren
+      # dentro de Alpine en arm64. La toolchain se usa con `docker run`.
       - uses: actions/checkout@v6
 
-      - name: Configure
-        run: >-
-          cmake -S . -B build
-          -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake
-          -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_INSTALL_PREFIX=/out
-          -DBUILD_TESTING=ON
+      - uses: docker/login-action@v4.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and test
+      - name: Build, test and pack in toolchain image
         run: |
-          cmake --build build --parallel 4
-          ctest --test-dir build --output-on-failure
-
-      - name: Install
-        run: cmake --install build
-
-      - name: Pack
-        run: tar -czf emerald-${{ matrix.arch }}.tar.gz -C /out .
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            ghcr.io/zen0x7/toolchain:v1.0.0-release-alpine \
+            sh -c '
+              cmake -S . -B build \
+                -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/out \
+                -DBUILD_TESTING=ON &&
+              cmake --build build --parallel 4 &&
+              ctest --test-dir build --output-on-failure &&
+              cmake --install build &&
+              tar -czf emerald-${{ matrix.arch }}.tar.gz -C /out .
+            '
 
       - uses: actions/upload-artifact@v4
         with:

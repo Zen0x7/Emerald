@@ -39,7 +39,21 @@ jobs:
       # LSan/Valgrind necesitan ptrace y seccomp permisivo.
       options: --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
     steps:
-      - uses: actions/checkout@v6
+      # actions/checkout es una JS action: no corre dentro de Alpine en arm64.
+      # Checkout por shell para que funcione en musl y en cualquier arquitectura.
+      - name: Checkout
+        run: |
+          if [ -n "${{ github.event.pull_request.head.repo.full_name }}" ]; then
+            REPO="${{ github.event.pull_request.head.repo.full_name }}"
+            SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            REPO="${{ github.repository }}"
+            SHA="${{ github.sha }}"
+          fi
+          git init -q .
+          git remote add origin "https://github.com/${REPO}.git"
+          git fetch --depth 1 origin "$SHA"
+          git checkout -q FETCH_HEAD
 
       - name: Configure
         run: >-

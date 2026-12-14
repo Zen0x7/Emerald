@@ -26,7 +26,20 @@ jobs:
       image: ghcr.io/zen0x7/toolchain:v1.0.0-${{ matrix.variant }}-${{ matrix.distro }}
       options: --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
     steps:
-      - uses: actions/checkout@v6
+      # Checkout por shell: JS actions no funcionan en Alpine arm64.
+      - name: Checkout
+        run: |
+          if [ -n "${{ github.event.pull_request.head.repo.full_name }}" ]; then
+            REPO="${{ github.event.pull_request.head.repo.full_name }}"
+            SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            REPO="${{ github.repository }}"
+            SHA="${{ github.sha }}"
+          fi
+          git init -q .
+          git remote add origin "https://github.com/${REPO}.git"
+          git fetch --depth 1 origin "$SHA"
+          git checkout -q FETCH_HEAD
 
       - name: Configure
         run: >-
