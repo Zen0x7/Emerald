@@ -24,7 +24,7 @@ jobs:
     steps:
       # Sin `container:`: las JS actions (checkout/upload-artifact) no corren
       # dentro de Alpine en arm64. La toolchain se usa con `docker run`.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: docker/login-action@v4.2.0
         with:
