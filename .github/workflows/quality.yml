@@ -1,0 +1,91 @@
+name: Quality
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  static-analysis:
+    name: clang-format + clang-tidy + EDG
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/zen0x7/toolchain:v1.0.0-debug-debian
+    steps:
+      # JS actions no funcionan en Alpine arm64, y el workspace es del host.
+      - name: Checkout
+        run: |
+          if [ -n "${{ github.event.pull_request.head.repo.full_name }}" ]; then
+            REPO="${{ github.event.pull_request.head.repo.full_name }}"
+            SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            REPO="${{ github.repository }}"
+            SHA="${{ github.sha }}"
+          fi
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q .
+          git remote add origin "https://github.com/${REPO}.git"
+          git fetch --depth 1 origin "$SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Configure (Ninja + ccache + compile_commands)
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: clang-format
+        run: clang-format --dry-run --Werror tests/*.cpp examples/*.cpp
+
+      - name: clang-tidy
+        # Se lintea basic.cpp, no el de gtest: los macros de GoogleTest
+        # generan ~26k warnings de libstdc++ que no son del proyecto.
+        run: clang-tidy -p build examples/basic.cpp
+
+      - name: EDG front-end smoke
+        run: eccp -Iinclude -Ibuild/generated -c examples/basic.cpp -o /tmp/basic.o
+
+  coverage:
+    name: gcovr coverage
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/zen0x7/toolchain:v1.0.0-debug-debian
+    steps:
+      - name: Checkout
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Configure with coverage
+        run: >-
+          cmake -S . -B build-cov -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake
+          -DBUILD_TESTING=ON
+          -DCMAKE_CXX_FLAGS="--coverage -O0 -g"
+          -DCMAKE_EXE_LINKER_FLAGS="--coverage"
+
+      - name: Build and test
+        run: |
+          cmake --build build-cov
+          ctest --test-dir build-cov --output-on-failure
+
+      - name: Coverage report
+        run: |
+          gcovr --root . --txt --output build-cov/coverage.txt
+          gcovr --root . --html-details --output build-cov/coverage.html
+          cat build-cov/coverage.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: build-cov/coverage.html
