@@ -18,11 +18,10 @@ int main() {
 
   emerald::http::router router;
   for (int i = 0; i < kRoutes; ++i) {
-    router.get(
-        "/users/" + std::to_string(i) + "/items/{item}",
-        [](emerald::http::request const &) -> boost::asio::awaitable<emerald::http::response> {
-          co_return emerald::http::response(200);
-        });
+    router.get("/users/" + std::to_string(i) + "/items/{item}",
+               [](emerald::http::request) -> boost::asio::awaitable<emerald::http::response> {
+                 co_return emerald::http::response(200);
+               });
   }
 
   boost::asio::io_context io;

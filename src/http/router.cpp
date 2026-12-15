@@ -63,6 +63,11 @@ bool is_param(std::string_view s) noexcept {
   return s.size() > 2 && s.front() == '{' && s.back() == '}';
 }
 
+// Solo se usa en el miss: en el hit no hay frame extra.
+boost::asio::awaitable<response> not_found() {
+  co_return response(404);
+}
+
 }  // namespace
 
 struct router::impl {
@@ -154,18 +159,27 @@ struct router::impl {
     return find(roots[m].get(), split(path), 0, params, nparams);
   }
 
-  boost::asio::awaitable<response> dispatch_handler(
-      request const& req) const {
+  // Sin corutina: prepara la vista y devuelve el handler ya resuelto.
+  handler_type const* prepare(request const& req, request& view) const
+      noexcept {
     std::array<param_view, 8> params{};
     std::size_t nparams = 0;
     auto const* h = find(method_of(req.method()), req.path(), params, nparams);
-    if (h == nullptr) co_return response(404);
+    if (h == nullptr) return nullptr;
 
-    request view = req;
+    view = req;
     for (std::size_t i = 0; i < nparams; ++i) {
       detail::request_access::set_param(view, i, params[i]);
     }
     detail::request_access::set_param_count(view, nparams);
+    return h;
+  }
+
+  boost::asio::awaitable<response> dispatch_handler(
+      request const& req) const {
+    request view;
+    auto const* h = prepare(req, view);
+    if (h == nullptr) co_return response(404);
     co_return co_await (*h)(view);
   }
 
@@ -212,11 +226,18 @@ bool router::match(std::string_view method, std::string_view path,
 }
 
 boost::asio::awaitable<response> router::dispatch(request const& req) const {
-  context ctx{req, nullptr, nullptr};
-  co_return co_await dispatch(ctx);
+  // Fast path: sin middleware devolvemos el awaitable del handler directamente.
+  // Un solo frame de corutina en vez de tres; cero asignaciones extra.
+  if (impl_->middlewares.empty()) {
+    request view;
+    auto const* h = impl_->prepare(req, view);
+    if (h == nullptr) return not_found();
+    return (*h)(view);
+  }
+  return dispatch(context{req, nullptr, nullptr});
 }
 
-boost::asio::awaitable<response> router::dispatch(context const& ctx) const {
+boost::asio::awaitable<response> router::dispatch(context ctx) const {
   co_return co_await impl_->run_chain(*this, ctx, 0);
 }
 

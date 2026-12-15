@@ -14,8 +14,10 @@ namespace emerald::http {
 // Pimpl: Beast/flat-map machinery lives in router.cpp, never in this header.
 class router {
  public:
+  // Por valor: la vista se copia al frame de la corutina del handler y no
+  // queda colgando cuando dispatch() ya retornó.
   using handler_type =
-      core::inplace_function<boost::asio::awaitable<response>(request const&)>;
+      core::inplace_function<boost::asio::awaitable<response>(request)>;
 
   router();
   ~router();
@@ -36,7 +38,7 @@ class router {
   bool match(std::string_view method, std::string_view path, request& req) const;
 
   // Matches and invokes the handler through the middleware chain.
-  boost::asio::awaitable<response> dispatch(context const& ctx) const;
+  boost::asio::awaitable<response> dispatch(context ctx) const;
   boost::asio::awaitable<response> dispatch(request const& req) const;
 
  private:

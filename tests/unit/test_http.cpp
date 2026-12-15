@@ -43,7 +43,7 @@ TEST(Http, ResponseOwnsBody) {
 
 TEST(Http, RouterStaticAndParam) {
   http::router router;
-  router.get("/users/{id}", [](http::request const &req) -> asio::awaitable<http::response> {
+  router.get("/users/{id}", [](http::request req) -> asio::awaitable<http::response> {
     co_return http::response::text(std::string(req.param("id")));
   });
   auto out = emerald::test::block_on(router.dispatch(http::request("GET", "/users/42")));
@@ -53,10 +53,10 @@ TEST(Http, RouterStaticAndParam) {
 
 TEST(Http, RouterWildcardAndMethodIndex) {
   http::router router;
-  router.get("/files/*", [](http::request const &) -> asio::awaitable<http::response> {
+  router.get("/files/*", [](http::request) -> asio::awaitable<http::response> {
     co_return http::response(200);
   });
-  router.post("/files/*", [](http::request const &) -> asio::awaitable<http::response> {
+  router.post("/files/*", [](http::request) -> asio::awaitable<http::response> {
     co_return http::response(201);
   });
   EXPECT_EQ(emerald::test::block_on(router.dispatch(http::request("GET", "/files/a/b"))).status(),
@@ -77,7 +77,7 @@ TEST(Http, MiddlewareChainOrder) {
     order.push_back("after");
     co_return out;
   });
-  router.get("/x", [&](http::request const &) -> asio::awaitable<http::response> {
+  router.get("/x", [&](http::request) -> asio::awaitable<http::response> {
     order.push_back("handler");
     co_return http::response(200);
   });

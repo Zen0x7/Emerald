@@ -54,9 +54,13 @@ jobs:
 
       - name: Router benchmark
         run: |
-          cmake --build build --target emerald_bench_router
-          ./build/emerald_bench_router | tee /tmp/bench.txt
-          echo '### Router benchmark' >> "$GITHUB_STEP_SUMMARY"
+          # Release: medir con -O0 sería ruido, no un número útil.
+          cmake -S . -B bench -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build bench --target emerald_bench_router
+          ./bench/emerald_bench_router | tee /tmp/bench.txt
+          echo '### Router benchmark (-O2)' >> "$GITHUB_STEP_SUMMARY"
           cat /tmp/bench.txt >> "$GITHUB_STEP_SUMMARY"
 
   coverage:

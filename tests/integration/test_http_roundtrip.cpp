@@ -26,7 +26,7 @@ TEST(Integration, RealHttpRoundTrip) {
   asio::io_context io;
   emerald::http::router routes;
   routes.get("/hello/{name}",
-             [](emerald::http::request const &req) -> asio::awaitable<emerald::http::response> {
+             [](emerald::http::request req) -> asio::awaitable<emerald::http::response> {
                co_return emerald::http::response::text(std::string(req.param("name")));
              });
 
