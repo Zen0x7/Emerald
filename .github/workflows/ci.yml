@@ -69,7 +69,7 @@ jobs:
 
       - name: Valgrind
         if: matrix.variant == 'valgrind'
-        run: valgrind --error-exitcode=1 --leak-check=full ./build/emerald_version_test
+        run: valgrind --error-exitcode=1 --leak-check=full ./build/emerald_test_http
 
       - name: Test
         run: |

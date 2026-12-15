@@ -30,6 +30,7 @@ class response {
 
   int status() const noexcept { return status_; }
   std::string_view body() const noexcept { return body_; }
+  std::string&& take_body() && noexcept { return std::move(body_); }
 
   // Header views must have static lifetime (literals or owned data).
   void set_header(std::string_view name, std::string_view value) {

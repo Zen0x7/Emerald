@@ -2,8 +2,13 @@
 
 #include "request_access.hpp"
 
+#include <boost/unordered/unordered_flat_map.hpp>
+
 #include <array>
+#include <deque>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -11,6 +16,29 @@ namespace emerald::http {
 namespace {
 
 constexpr std::size_t kMaxSegments = 16;
+constexpr std::size_t kMethodCount = 8;
+
+enum class method_t : std::size_t {
+  get = 0,
+  post = 1,
+  put = 2,
+  del = 3,
+  patch = 4,
+  head = 5,
+  options = 6,
+  unknown = kMethodCount
+};
+
+method_t method_of(std::string_view m) noexcept {
+  if (m == "GET") return method_t::get;
+  if (m == "POST") return method_t::post;
+  if (m == "PUT") return method_t::put;
+  if (m == "DELETE") return method_t::del;
+  if (m == "PATCH") return method_t::patch;
+  if (m == "HEAD") return method_t::head;
+  if (m == "OPTIONS") return method_t::options;
+  return method_t::unknown;
+}
 
 struct segments {
   std::array<std::string_view, kMaxSegments> items{};
@@ -31,47 +59,127 @@ segments split(std::string_view s) noexcept {
   return out;
 }
 
+bool is_param(std::string_view s) noexcept {
+  return s.size() > 2 && s.front() == '{' && s.back() == '}';
+}
+
 }  // namespace
 
 struct router::impl {
-  struct route {
-    std::string method;
-    std::string pattern;
+  struct node {
+    // View keys point into `patterns`, which is a deque: stable addresses.
+    boost::unordered::unordered_flat_map<std::string_view,
+                                         std::unique_ptr<node>>
+        statics;
+    std::unique_ptr<node> param_child;
+    std::unique_ptr<node> wildcard_child;
+    std::string_view param_name;
+    bool terminal = false;
     handler_type handler;
   };
 
-  std::vector<route> routes;
+  std::array<std::unique_ptr<node>, kMethodCount> roots;
+  std::deque<std::string> patterns;
+  std::vector<middleware_type> middlewares;
 
-  route const* find(std::string_view method, std::string_view path,
-                    request& req) const noexcept {
-    auto const path_parts = split(path);
-    for (auto const& r : routes) {
-      if (r.method != method) continue;
-      auto const pattern_parts = split(r.pattern);
-      if (pattern_parts.count != path_parts.count) continue;
+  void insert(method_t method, std::string_view pattern, handler_type h) {
+    auto const m = static_cast<std::size_t>(method);
+    if (m >= kMethodCount) return;
 
-      bool matched = true;
-      std::size_t n = 0;
-      for (std::size_t i = 0; i < pattern_parts.count; ++i) {
-        auto const seg = pattern_parts.items[i];
-        if (seg.size() > 2 && seg.front() == '{' && seg.back() == '}') {
-          if (n >= detail::request_access::param_capacity()) {
-            matched = false;
-            break;
-          }
-          detail::request_access::set_param(
-              req, n++, {seg.substr(1, seg.size() - 2), path_parts.items[i]});
-        } else if (seg != path_parts.items[i]) {
-          matched = false;
-          break;
+    patterns.push_back(std::string(pattern));
+    auto const stable = std::string_view(patterns.back());
+    auto const parts = split(stable);
+    auto* current = (roots[m] != nullptr) ? roots[m].get()
+                                          : (roots[m] = std::make_unique<node>(),
+                                             roots[m].get());
+
+    for (std::size_t i = 0; i < parts.count; ++i) {
+      auto const part = parts.items[i];
+      if (is_param(part)) {
+        if (current->param_child == nullptr) {
+          current->param_child = std::make_unique<node>();
+          current->param_child->param_name = part.substr(1, part.size() - 2);
         }
-      }
-      if (matched) {
-        detail::request_access::set_param_count(req, n);
-        return &r;
+        current = current->param_child.get();
+      } else if (part == "*") {
+        if (current->wildcard_child == nullptr) {
+          current->wildcard_child = std::make_unique<node>();
+        }
+        current = current->wildcard_child.get();
+      } else {
+        auto& child = current->statics[part];
+        if (child == nullptr) child = std::make_unique<node>();
+        current = child.get();
       }
     }
+    current->terminal = true;
+    current->handler = std::move(h);
+  }
+
+  handler_type const* find(node const* n, segments const& parts,
+                           std::size_t idx,
+                           std::array<param_view, 8>& params,
+                           std::size_t& nparams) const noexcept {
+    if (n == nullptr) return nullptr;
+    if (idx == parts.count) return n->terminal ? &n->handler : nullptr;
+
+    auto const part = parts.items[idx];
+    // Static first: most specific wins.
+    if (auto const it = n->statics.find(part); it != n->statics.end()) {
+      if (auto* h = find(it->second.get(), parts, idx + 1, params, nparams)) {
+        return h;
+      }
+    }
+    // Then parameter, then wildcard (backtracking preserves correctness).
+    if (n->param_child != nullptr && nparams < params.size()) {
+      auto const saved = nparams;
+      params[nparams++] = {n->param_child->param_name, part};
+      if (auto* h = find(n->param_child.get(), parts, idx + 1, params,
+                         nparams)) {
+        return h;
+      }
+      nparams = saved;
+    }
+    if (n->wildcard_child != nullptr) {
+      return find(n->wildcard_child.get(), parts, parts.count, params, nparams);
+    }
     return nullptr;
+  }
+
+  handler_type const* find(method_t method, std::string_view path,
+                           std::array<param_view, 8>& params,
+                           std::size_t& nparams) const noexcept {
+    auto const m = static_cast<std::size_t>(method);
+    if (m >= kMethodCount || roots[m] == nullptr) return nullptr;
+    return find(roots[m].get(), split(path), 0, params, nparams);
+  }
+
+  boost::asio::awaitable<response> dispatch_handler(
+      request const& req) const {
+    std::array<param_view, 8> params{};
+    std::size_t nparams = 0;
+    auto const* h = find(method_of(req.method()), req.path(), params, nparams);
+    if (h == nullptr) co_return response(404);
+
+    request view = req;
+    for (std::size_t i = 0; i < nparams; ++i) {
+      detail::request_access::set_param(view, i, params[i]);
+    }
+    detail::request_access::set_param_count(view, nparams);
+    co_return co_await (*h)(view);
+  }
+
+  static boost::asio::awaitable<response> run_chain(router const& r,
+                                                    context const& ctx,
+                                                    std::size_t i) {
+    if (i == r.impl_->middlewares.size()) {
+      co_return co_await r.impl_->dispatch_handler(ctx.req);
+    }
+    next_type next = [&r, &ctx, i](context const& c)
+        -> boost::asio::awaitable<response> {
+      return run_chain(r, c, i + 1);
+    };
+    co_return co_await r.impl_->middlewares[i](ctx, next);
   }
 };
 
@@ -82,20 +190,34 @@ router& router::operator=(router&&) noexcept = default;
 
 void router::add_route(std::string_view method, std::string_view path,
                        handler_type h) {
-  impl_->routes.push_back(
-      {std::string(method), std::string(path), std::move(h)});
+  impl_->insert(method_of(method), path, std::move(h));
+}
+
+void router::use(middleware_type m) {
+  impl_->middlewares.push_back(std::move(m));
 }
 
 bool router::match(std::string_view method, std::string_view path,
                    request& req) const {
-  return impl_->find(method, path, req) != nullptr;
+  std::array<param_view, 8> params{};
+  std::size_t nparams = 0;
+  if (impl_->find(method_of(method), path, params, nparams) == nullptr) {
+    return false;
+  }
+  for (std::size_t i = 0; i < nparams; ++i) {
+    detail::request_access::set_param(req, i, params[i]);
+  }
+  detail::request_access::set_param_count(req, nparams);
+  return true;
 }
 
 boost::asio::awaitable<response> router::dispatch(request const& req) const {
-  request view = req;
-  auto const* r = impl_->find(view.method(), view.path(), view);
-  if (r == nullptr) co_return response(404);
-  co_return co_await r->handler(view);
+  context ctx{req, nullptr, nullptr};
+  co_return co_await dispatch(ctx);
+}
+
+boost::asio::awaitable<response> router::dispatch(context const& ctx) const {
+  co_return co_await impl_->run_chain(*this, ctx, 0);
 }
 
 request::request(std::string_view method, std::string_view path,

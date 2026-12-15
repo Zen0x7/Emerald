@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <emerald/core/inplace_function.hpp>
+#include <emerald/http/middleware.hpp>
 #include <emerald/http/request.hpp>
 #include <emerald/http/response.hpp>
 
@@ -24,6 +25,7 @@ class router {
   router& operator=(const router&) = delete;
 
   void add_route(std::string_view method, std::string_view path, handler_type h);
+  void use(middleware_type m);
 
   void get(std::string_view path, handler_type h) { add_route("GET", path, std::move(h)); }
   void post(std::string_view path, handler_type h) { add_route("POST", path, std::move(h)); }
@@ -33,7 +35,8 @@ class router {
   // Returns false when no route matches. On success fills the request views.
   bool match(std::string_view method, std::string_view path, request& req) const;
 
-  // Matches and invokes the handler. Returns 404 when no route matches.
+  // Matches and invokes the handler through the middleware chain.
+  boost::asio::awaitable<response> dispatch(context const& ctx) const;
   boost::asio::awaitable<response> dispatch(request const& req) const;
 
  private:

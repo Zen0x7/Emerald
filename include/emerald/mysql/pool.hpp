@@ -4,6 +4,7 @@
 #include <boost/asio/awaitable.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace emerald::mysql {
 
@@ -17,6 +18,9 @@ class connection {
   connection& operator=(const connection&) = delete;
 
   explicit operator bool() const noexcept;
+
+  // Prepared-statement path: el SQL se reutiliza en el servidor.
+  boost::asio::awaitable<void> execute(std::string_view sql);
 
  private:
   struct impl;

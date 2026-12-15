@@ -12,15 +12,18 @@ namespace emerald::http {
 // Pimpl: Beast headers are never exposed to consumers.
 class server {
  public:
-  explicit server(boost::asio::any_io_executor executor, router const& routes);
+  server(boost::asio::any_io_executor executor, router const& routes,
+         std::string_view address, unsigned short port);
   ~server();
   server(server&&) noexcept;
   server& operator=(server&&) noexcept;
   server(const server&) = delete;
   server& operator=(const server&) = delete;
 
-  boost::asio::awaitable<void> run(std::string_view address,
-                                   unsigned short port);
+  // Puerto real del acceptor (útil con port 0 en tests).
+  unsigned short port() const noexcept;
+
+  boost::asio::awaitable<void> run();
 
  private:
   struct impl;

@@ -5,6 +5,7 @@
 #include <boost/mysql/any_address.hpp>
 #include <boost/mysql/connection_pool.hpp>
 #include <boost/mysql/pool_params.hpp>
+#include <boost/mysql/results.hpp>
 
 #include <memory>
 #include <utility>
@@ -21,6 +22,12 @@ connection::connection(connection&&) noexcept = default;
 connection& connection::operator=(connection&&) noexcept = default;
 connection::operator bool() const noexcept {
   return impl_ != nullptr && impl_->conn.valid();
+}
+
+boost::asio::awaitable<void> connection::execute(std::string_view sql) {
+  boost::mysql::results result;
+  co_await impl_->conn.get().async_execute(
+      std::string(sql), result, boost::asio::use_awaitable);
 }
 
 struct pool::impl {

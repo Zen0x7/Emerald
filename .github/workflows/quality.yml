@@ -42,7 +42,7 @@ jobs:
         run: cmake --build build
 
       - name: clang-format
-        run: clang-format --dry-run --Werror tests/*.cpp examples/*.cpp
+        run: clang-format --dry-run --Werror $(find tests examples -name '*.cpp')
 
       - name: clang-tidy
         # Se lintea basic.cpp, no el de gtest: los macros de GoogleTest
@@ -51,6 +51,13 @@ jobs:
 
       - name: EDG front-end smoke
         run: eccp -Iinclude -Ibuild/generated -c examples/basic.cpp -o /tmp/basic.o
+
+      - name: Router benchmark
+        run: |
+          cmake --build build --target emerald_bench_router
+          ./build/emerald_bench_router | tee /tmp/bench.txt
+          echo '### Router benchmark' >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/bench.txt >> "$GITHUB_STEP_SUMMARY"
 
   coverage:
     name: gcovr coverage
